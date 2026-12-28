@@ -1,9 +1,10 @@
 
-name: Kiarash Scroll Android Build
+name: Kiarash Scroll APK Builder
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -11,60 +12,105 @@ permissions:
 
 jobs:
   build:
+    name: Build Kiarash Scroll
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - name: Download Source Code
+        uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - name: Install Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
+      - name: Install Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install SDK
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
-
-      - name: Check project
+      - name: Install SDK Packages
         run: |
-          test -f gradlew
-          test -f settings.gradle.kts -o -f settings.gradle
-          test -f app/build.gradle.kts -o -f app/build.gradle
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Validate Project
+        run: |
+          echo "Checking Android project..."
+
+          if [ ! -f "gradlew" ]; then
+            echo "ERROR: gradlew is missing"
+            exit 1
+          fi
+
+          if [ ! -d "app" ]; then
+            echo "ERROR: app directory is missing"
+            exit 1
+          fi
+
+          if [ ! -f "settings.gradle.kts" ] && [ ! -f "settings.gradle" ]; then
+            echo "ERROR: Gradle settings file is missing"
+            exit 1
+          fi
+
+          if [ ! -f "app/build.gradle.kts" ] && [ ! -f "app/build.gradle" ]; then
+            echo "ERROR: App Gradle file is missing"
+            exit 1
+          fi
+
           chmod +x gradlew
 
-      - name: Download Hand Model
+      - name: Download MediaPipe Model
         run: |
           mkdir -p app/src/main/assets
-          curl -fL --retry 3 \
-            -o app/src/main/assets/hand_landmarker.task \
-            https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
 
-      - name: Build and Test
-        run: |
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          if [ ! -f app/src/main/assets/hand_landmarker.task ]; then
+            curl -fL --retry 3 \
+              -o app/src/main/assets/hand_landmarker.task \
+              https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+          fi
 
-      - name: Prepare APK
+          test -s app/src/main/assets/hand_landmarker.task
+
+      - name: Build Debug APK
         run: |
-          APK=$(find app/build/outputs/apk/debug -name "*.apk" -type f | head -n 1)
-          test -n "$APK"
-          cp "$APK" Kiarash-Scroll.apk
+          ./gradlew --no-daemon clean assembleDebug --stacktrace
+
+      - name: Run Unit Tests
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest --stacktrace
+
+      - name: Verify APK
+        run: |
+          APK=$(find app/build/outputs/apk/debug -type f -name "*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "APK was not generated!"
+            exit 1
+          fi
+
+          mkdir -p release
+          cp "$APK" release/Kiarash-Scroll-debug.apk
+
+          echo "APK successfully generated."
 
       - name: Upload APK
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: Kiarash-Scroll-APK
-          path: Kiarash-Scroll.apk
+          path: release/Kiarash-Scroll-debug.apk
           if-no-files-found: error
+          retention-days: 14
 
-      - name: Upload Error Reports
-        if: failure()
-        uses: actions/upload-artifact@v6
+      - name: Upload Build Reports
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: Build-Error-Reports
-          path: app/build/reports/
+          name: Kiarash-Scroll-Build-Reports
+          path: |
+            app/build/reports/
+            app/build/outputs/logs/
           if-no-files-found: ignore
+          retention-days: 7
