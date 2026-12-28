@@ -1,0 +1,32 @@
+name: Android Build
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Unzip project if uploaded as ZIP
+        run: if [ -f Kiarash-Scroll.zip ]; then unzip -o Kiarash-Scroll.zip; fi
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v5
+        with: { gradle-version: '8.11.1' }
+      - uses: actions/cache@v5
+        with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }
+      - name: Download hand model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 -o app/src/main/assets/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+      - name: Test and build
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Kiarash-Scroll-debug.apk
+      - uses: actions/upload-artifact@v6
+        with: { name: Kiarash-Scroll-debug, path: Kiarash-Scroll-debug.apk, if-no-files-found: error }
+      - if: failure()
+        uses: actions/upload-artifact@v6
+        with: { name: build-reports, path: app/build/reports, if-no-files-found: ignore }
